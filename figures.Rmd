@@ -90,20 +90,20 @@ worldmap <- sf::st_as_sf(getMap(resolution = "high"))
 mastif_species <-rbind(tar_read(mastif.am,store="target_data")$df.tree, 
                   tar_read(mastif.eu,store="target_data")$df.tree) |> 
   select(plotID,lon,lat,species) |> 
-  filter(species %in%c("fagusGrandifo","abiesProcera")) |> 
+  filter(species %in%c("fagusGrandifo")) |> #,"abiesProcera"
   mutate(species=case_when(species=="fagusGrandifo"~"Fagus grandifolia",
                            species=="abiesProcera"~"Abies procera")) |> 
   distinct()
 mastif_all<-rbind(tar_read(mastif.am,store="target_data")$df.tree, 
                   tar_read(mastif.eu,store="target_data")$df.tree) |> 
   select(plotID,lon,lat,species) |> 
-  filter(!species %in%c("fagusGrandifo","abiesProcera")) |> 
+  filter(!species %in%c("fagusGrandifo")) |> #,"abiesProcera"
   distinct()
 mastif_map<-ggplot()+
   geom_jitter(data=mastif_all,aes(lon,lat),fill="grey60",color="grey60",width = 0.01,height = 0.01,alpha=0.4)+
   geom_jitter(data=mastif_species,aes(lon,lat,color=species),size=2,width = 0.01,height = 0.01)+
   geom_sf(data=worldmap,fill=NA)+
-  scale_color_manual(values=c("lightcoral","lightgreen"))+
+  scale_color_manual(values=c("lightgreen"))+ #"lightcoral",
   theme(legend.position = "bottom",
         axis.text = element_blank(),
         axis.ticks = element_blank(),
@@ -526,7 +526,7 @@ plot
 ### Fagus sylvatica
 
 ```{r}
-ecoregions=sf::read_sf(dsn="data/WWF/official", #read ecoregions
+ecoregions=sf::read_sf(dsn="data/WWF", #read ecoregions
                          layer="wwf_terr_ecos") |>
     select(BIOME,ECO_NAME,geometry) |> 
     filter(!BIOME%in%c(98,99)) |> 
@@ -1048,6 +1048,181 @@ signif |>
 fecundity.fit |> filter(species%in% species_selection_large) |> select(biome,species) |> unique() |> group_by(biome) |> summarise(n=n()) 
 ```
 
+## 1 + 2
+
+### Panel 1
+
+
+```{r}
+fitspecies<-tar_read(fitspecies_25,store="target_fit_margin")
+fecundity.fit<-tar_read(fecundity.fit.25,store="target_fit_margin")
+fitcontinentdiscrete<-tar_read(fitcontinentdiscrete_25,store="target_fit_margin")
+
+species_n=fecundity.fit |> 
+  filter(margin.temp%in%c("hot","cold")) |> 
+  select(zone,margin.temp,species) |> 
+  unique() |> 
+  group_by(zone,margin.temp) |> 
+  summarise(n=paste0("(",n(),")"))
+
+signif<- fitcontinentdiscrete |>
+  ungroup() |> 
+  group_by(zone,margin.temp) |> 
+  summarise(mean=mean(posterior),
+            q05=quantile(posterior,prob=0.05),
+            q95=quantile(posterior,prob=0.95)) |> 
+  mutate(signif=(sign(q05)==sign(q95)))
+
+text=fitcontinentdiscrete |> 
+  filter(margin.temp%in%c("cold","hot"))|> 
+  group_by(zone,margin.temp) |> summarise(med=median(posterior),ext=min(posterior)-0.1) |> 
+  left_join(species_n,by=c("zone","margin.temp")) |>
+  left_join(signif) |>
+  mutate(star=if_else(signif,"*",""),
+         margin.temp=case_when(margin.temp=="hot"~"Hot region",
+                               margin.temp=="cold"~"Cold region"),
+         zone = case_when(zone=="west"~"West N-A",
+                          zone=="east"~"East N-A",
+                          zone=="europe"~"Europe"),
+         zone=factor(zone,levels=c("West N-A", "East N-A", "Europe")))
+
+data_env<-fecundity.fit |> 
+  filter(margin.temp%in%c("cold","hot"))|> 
+  group_by(zone,species,margin.temp) |> 
+  summarise(med.dh=median(dh),
+            med.mat=median(mat)) |> 
+  group_by(margin.temp,zone) |> 
+  mutate(max.mat=max(med.mat),
+         min.mat=min(med.mat),
+         zone = case_when(zone=="west"~"West N-A",
+                          zone=="east"~"East N-A",
+                          zone=="europe"~"Europe"),
+         zone=factor(zone,levels=c("West N-A", "East N-A", "Europe"))) 
+fitcontinentdiscrete |> 
+  filter(margin.temp%in%c("cold","hot"))|> 
+  mutate(margin.temp=case_when(margin.temp=="hot"~"Hot region",
+                               margin.temp=="cold"~"Cold region"),
+         zone = case_when(zone=="west"~"West N-A",
+                          zone=="east"~"East N-A",
+                          zone=="europe"~"Europe"),
+         zone=factor(zone,levels=c("West N-A", "East N-A", "Europe"))) |>
+  ggplot()+
+  geom_density_ridges(aes(x=posterior,y=zone,fill=zone),
+                      scale=0.6,color=NA)+
+  geom_vline(xintercept = 0,size=0.3)+
+  geom_text(data=text,aes(label=star,x=med,y=zone,color=zone),vjust=1.2,size=6)+
+  geom_text(data=text,aes(label=n,x=med,y=zone),vjust=-0.5,size=3)+
+  scale_fill_manual(values=c("firebrick4","firebrick1","slateblue"),breaks = c("West N-A", "East N-A", "Europe"))+
+  scale_color_manual(values=c("firebrick4","firebrick1","slateblue"),breaks = c("West N-A", "East N-A", "Europe"),guide="none")+
+  facet_wrap(~margin.temp,nrow=2)+
+  common_theme+
+  guides(fill = guide_legend(reverse = TRUE))+
+  theme(axis.text.y=element_blank(),
+        axis.title.y=element_blank(),
+        legend.position = c(0.82,0.87),
+        legend.background = element_rect(fill = "white",
+                                         color=NA,
+                                         size = 0.5),
+        legend.text = element_text(size=8),
+        panel.grid.major.x = element_blank(),
+        panel.grid.minor.x = element_blank(),
+        panel.background = element_rect(fill=NA,linewidth = 0.3))+
+  labs(x="Posterior of the relative log-fecundity",
+       title="A. Posterior of continent scale model",
+       fill="Zone") -> panel1
+panel1
+  
+```
+
+### Panel 2
+
+```{r}
+fitbiomediscrete<-tar_read(fitbiomediscrete_25,store="target_fit_margin")
+fecundity.fit<-tar_read(fecundity.fit.25,store="target_fit_margin")
+tar_load(species.biome,store="target_fit_margin")
+
+species_n=fecundity.fit |> 
+  select(-biome) |> 
+  left_join(species.biome) |> 
+  filter(margin.temp%in%c("hot","cold")) |> 
+  select(biome,margin.temp,species) |> 
+  unique() |> 
+  group_by(biome,margin.temp) |> 
+  summarise(n=paste0("(",n(),")"))
+
+signif<- fitbiomediscrete |>
+  ungroup() |> 
+  group_by(biome,margin.temp) |> 
+  filter(margin.temp %in%  c("cold","hot")) |> 
+  summarise(mean=mean(posterior),
+            q05=quantile(posterior,prob=0.05),
+            q95=quantile(posterior,prob=0.95))|> 
+  mutate(signif=(sign(q05)==sign(q95)))
+
+text=fitbiomediscrete |> 
+  filter(margin.temp%in%c("cold","hot"))|> 
+  group_by(biome,margin.temp) |> summarise(med=median(posterior),ext=min(posterior)-0.1) |> 
+  left_join(species_n,by=c("biome","margin.temp")) |>
+  left_join(signif) |>
+  mutate(star=if_else(signif,"*",""),
+         margin.temp=case_when(margin.temp=="hot"~"Hot region",
+                               margin.temp=="cold"~"Cold region"),
+         biome=case_when(biome==4~"Temperate \ndeciduous",
+                         biome==5~"Temperate \nconiferous",
+                         biome==6~"Boreal",
+                         biome==8~"Temperate Grasslands",
+                         biome==12~"Dry",
+                         biome==13~"Desert"))
+fitbiomediscrete |> 
+  mutate(margin.temp=ifelse(margin.temp=="hot","Hot region",
+                            ifelse(margin.temp=="cold","Cold region","midtemp")),
+         margin.temp=factor(margin.temp,levels=c("Cold region","midtemp","Hot region")),
+         biome=case_when(biome==4~"Temperate \ndeciduous",
+                         biome==5~"Temperate \nconiferous",
+                         biome==6~"Boreal",
+                         biome==8~"Temperate Grasslands",
+                         biome==12~"Dry",
+                         biome==13~"Desert")) |> 
+  filter(margin.temp!="midtemp") |>
+  ggplot()+
+  geom_density_ridges(aes(x=posterior,y=biome,fill=biome),
+                      scale=1.1,color=NA)+
+  geom_text(data=text,aes(label=star,x=med,y=biome,color=biome),vjust=1.2,size=6)+
+  geom_text(data=text,aes(label=n,x=med,y=biome),vjust=-0.5,size=3)+
+  geom_vline(xintercept = 0,size=0.3)+
+  scale_fill_manual(values=c("springgreen2","seagreen4","tomato2","turquoise3"),breaks=c("Temperate \ndeciduous","Temperate \nconiferous","Dry","Boreal"))+
+  scale_color_manual(values=c("springgreen2","seagreen4","tomato2","turquoise3"),breaks=c("Temperate \ndeciduous","Temperate \nconiferous","Dry","Boreal"),guide="none")+
+  facet_wrap(~margin.temp,nrow=2)+
+  common_theme+
+  theme(axis.text.y=element_blank(),
+        axis.title.y=element_blank(),
+        legend.position = c(0.80,0.85),
+        legend.background = element_rect(fill = "white",
+                                         color=NA,
+                                         size = 0.5,
+                                         linewidth = 0.3),
+        legend.text = element_text(size=8),
+        panel.grid.major.x = element_blank(),
+        panel.grid.minor.x = element_blank(),
+        panel.border = element_rect(linewidth=0.3,fill=NA))+
+  labs(x="Posterior of the relative log-fecundity",
+       title="B. Posterior of biome scale model",
+       fill="Biome")-> panel2
+panel2
+```
+
+### Panel 1 & 2
+```{r}
+plot12<-cowplot::plot_grid(panel1,panel2)
+ggsave(plot12,
+       file="figure/fig1+2_bis.pdf",
+       scale=1.2,
+       dpi = 600,
+       width = 15,
+       height=12,
+       units = "cm")
+```
+
 
 ## 3
 
@@ -1202,7 +1377,8 @@ out_anova_biome=fec_biome |>
          q95=NA,
          biome=NA) |> 
   slice(0)
-  
+
+folder="model/biome_continous_25_margin"
 for(b in unique(fec_biome$biome)){
   print(b)
   sub_biome=fec_biome |> 
@@ -1307,9 +1483,9 @@ fec_biome |>
   facet_wrap(~biome,nrow=4)+
   labs(x="Correlation between temperature and moisture deficit",y="Count (species)")->b
 
-cowplot::plot_grid(a,b)->p3
+cowplot::plot_grid(b,a)->p3
 ggsave( p3,
-        filename = "figure/main_fig_3_margin.png",
+        filename = "figure/main_fig_3_margin_reverse.png",
         scale=1.1,
         dpi = 600,
         width = 17,
@@ -1839,6 +2015,7 @@ cowplot::plot_grid(figzone,figbiome,ncol=1,labels = c("A","B"),vjust=1)->plot
 ### Data
 ```{r}
 fitbiomediscrete<-tar_read(fitbiomediscrete_25,store="target_fit_narrow")
+tar_read(species_selection_narrow,store="target_nfi")
 ```
 
 
@@ -1852,7 +2029,12 @@ species_n=fecundity.fit |>
   select(biome,margin.temp,species) |> 
   unique() |> 
   group_by(biome,margin.temp) |> 
-  summarise(n=paste0("(",n(),")"))
+  summarise(n=paste0("(",n(),")"))|> 
+  mutate(n=case_when(biome==4~"(34)",
+                         biome==5~"(21)",
+                         biome==6~"(3)",
+                         biome==12~"(3)",
+                         biome==13~"(3)"))
 
 signif<- fitbiomediscrete |>
   ungroup() |> 
@@ -2057,7 +2239,7 @@ ggplot(data=data_processed)+
   geom_text(data=prop_test_results,aes(label=signif,x=shade_min,y=y))+
   # stat_compare_means(aes(group = margin.temp,y=1000), method = "t.test", label = "p.signif",)+
   facet_wrap(~biome) +
-  labs(x = "Shade Minimum", y = "Proportion", fill = "Temperature region") +
+  labs(x = "Shade Median", y = "Proportion", fill = "Temperature region") +
   theme_minimal() +
   scale_fill_manual(values=c("steelblue","orange"))+
   scale_x_continuous(breaks=c(1,2,3,4,5))+
@@ -2068,8 +2250,82 @@ ggplot(data=data_processed)+
         legend.position = "top") ->p
 
 p
-ggsave( p,
-        filename = "figure/supmat_fig_4.png",
+
+
+# ggsave( p,
+#         filename = "figure/supmat_fig_4.png",
+#         scale=1.2,
+#         dpi = 600,
+#         width = 12,
+#         height=9,
+#         units = "cm")
+
+```
+
+
+## Fig 5
+
+```{r}
+data_processed=rbind(stemData_am$plot_shade,stemData_eu$plot_shade) |> 
+  # filter(species %in% species_selection_narrow) |> 
+  group_by(species) |> 
+    mutate(margin.temp=case_when(mat<=weighted.quantile(mat,w=BA, prob=thresh)[[1]]~"cold",
+                                 mat<weighted.quantile(mat,w=BA, prob=0.5+thresh/2)[[1]]&
+                                   mat>weighted.quantile(mat,w=BA, prob=0.5-thresh/2)[[1]]~"midtemp",
+                                 mat>=weighted.quantile(mat,w=BA, prob=1-thresh)[[1]]~"hot"),
+           margin.temp=factor(margin.temp,levels=c("midtemp","cold","hot")))|> 
+  ungroup() |> 
+  left_join(species.biome,by="species") |> 
+  filter(biome!=8) |> 
+    mutate(biome=case_when(biome==4~"Temperate deciduous",
+                         biome==5~"Temperate coniferous",
+                         biome==6~"Boreal",
+                         biome==8~"Temperate Grasslands",
+                         biome==12~"Dry",
+                         biome==13~"Desert")) |> 
+  # filter(margin.deficit %in% c("humid","arid")) |>
+  filter(margin.temp %in% c("cold","hot"))  |> 
+  filter(shade_median!=0)
+coord<- data_processed %>%
+  group_by(biome,margin.temp) |> mutate(n_biome=n()) |> 
+  group_by(biome,margin.temp,shade_median) |> summarise(prop=n()/n_biome) |> distinct() |> 
+  group_by(biome,shade_median) |> summarise(y=max(prop)+0.05)
+
+prop_test_results <- data_processed %>%
+  count(biome, shade_median, margin.temp) %>%
+  group_by(biome, shade_median) %>%
+  summarize(n_hot = sum(n[margin.temp == "hot"], na.rm = TRUE),
+            n_cold = sum(n[margin.temp == "cold"], na.rm = TRUE)) %>%
+  rowwise() %>%
+  mutate(p_value = prop.test(c(n_hot, n_cold), c(sum(n_hot, n_cold), sum(n_hot, n_cold)))$p.value,
+         signif=if_else(p_value<0.01,"***",
+                        if_else(p_value<0.05,"**",
+                                if_else(p_value<0.1,"*","")))) |> 
+  left_join(coord) |> 
+  filter(shade_median!=0)
+
+
+
+
+ggplot(data=data_processed)+
+  geom_bar(aes(shade_median,fill=margin.temp,y=..prop..),stat="count",position="dodge")+
+  geom_text(data=prop_test_results,aes(label=signif,x=shade_median,y=y))+
+  # stat_compare_means(aes(group = margin.temp,y=1000), method = "t.test", label = "p.signif",)+
+  facet_wrap(~biome) +
+  labs(x = "Shade Median", y = "Proportion", fill = "Temperature region") +
+  theme_minimal() +
+  scale_fill_manual(values=c("steelblue","orange"))+
+  scale_x_continuous(breaks=c(1,2,3,4,5))+
+  theme(panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(), 
+        strip.background = element_blank(), 
+        strip.text = element_text(face = "bold"),
+        legend.position = "top") ->pp
+
+pp
+
+ggsave( pp,
+        filename = "figure/supmat_fig_5.png",
         scale=1.2,
         dpi = 600,
         width = 12,
@@ -2077,4 +2333,3 @@ ggsave( p,
         units = "cm")
 
 ```
-

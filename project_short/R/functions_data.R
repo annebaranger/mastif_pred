@@ -39,18 +39,19 @@ blur_data <- function(mastif.file,
               se_plot=sqrt(sum(fecEstSe^2)/n_plot),
               cv_plot=se_plot/fecEstMu_plot) |> 
     ungroup() |> 
-    select(plotID,species,mat,dh,cv_plot) |> 
-    rename(species_name=species) |> 
-    left_join(species.meta[,c("species","species_name")],by=c("species_name")) |> 
-    select(-species_name)
+    select(plotID,species,mat,dh,cv_plot) 
+    # rename(species_name=species) |> 
+    # left_join(species.meta[,c("species","species_name")],by=c("species_name")) |> 
+    # select(-species_name)
 
   return(mastif.blur)
 }
 
-blur_nfi<-function(nfi.file,
-                   species.meta.file){
+blur_nfi<-function(nfi.file){
   nfi.data=readRDS(nfi.file)
-  species.meta=read.csv(species.meta.file)
+  # species.meta=read.csv(species.meta.file)
+  worldmap <- sf::st_as_sf(getMap(resolution = "high")) |> 
+    select(SOVEREIGNT,geometry)
   
   ecoregions=sf::read_sf(dsn="data/WWF/official", #read ecoregions
                          layer="wwf_terr_ecos") |>
@@ -59,14 +60,15 @@ blur_nfi<-function(nfi.file,
   sf::sf_use_s2(FALSE)
   points=sf::st_as_sf(nfi.data[,c("lon","lat")],coords=c("lon","lat"),crs=sf::st_crs(ecoregions))
   points_biome=sf::st_join(points,ecoregions) 
-  
+  points_country=sf::st_join(points,worldmap) 
   nfi.blur= cbind(nfi.data,
-                  biome=points_biome$BIOME) |> 
-    mutate(plot=as.numeric(as.factor(plot))) |> 
-  select(plot,mat,dh,ISP,BA,biome,species) |>  
-    rename(species_name=species) |> 
-    left_join(species.meta[,c("species","species_name")],by=c("species_name")) |> 
-    select(-species_name)
+                  biome=points_biome$BIOME,
+                  country=points_country$SOVEREIGNT) |> 
+    # mutate(plot=as.numeric(as.factor(plot))) |> 
+  select(plot,country,biome,mat,dh,ISP,BA,species) 
+    # rename(species_name=species) |> 
+    # left_join(species.meta[,c("species","species_name")],by=c("species_name")) |> 
+    # select(-species_name)
     
   
   return(nfi.blur)

@@ -1142,6 +1142,7 @@ get_stemdata<-function(fecundity_data,
     filter(plot%in%plot_cor$plot.new) |> 
     group_by(plot,species) |> 
     summarise(shade_mean=mean(shade,na.rm=TRUE)[[1]],
+              shade_median=median(shade,na.rm=TRUE)[[1]],
               shade_min=min(shade,na.rm=TRUE)[[1]],
               shade_max=max(shade,na.rm=TRUE)[[1]],
               mean_dbh=mean(diam,na.rm=TRUE)) |> 
